@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Grid Block Puzzle</title>
+
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+
+<script src="https://cdn.tailwindcss.com"></script>
+
+<style>
+
+body{
+background:linear-gradient(135deg,#0f172a,#1e293b);
+font-family:'Space Grotesk',sans-serif;
+color:white;
+}
+
+.grid{
+display:grid;
+grid-template-columns:repeat(6,64px);
+gap:6px;
+background:#0f3460;
+padding:14px;
+border-radius:14px;
+}
+
+.cell{
+width:64px;
+height:64px;
+background:#111827;
+border-radius:10px;
+display:flex;
+align-items:center;
+justify-content:center;
+font-size:46px;
+transition:.15s;
+}
+
+.cell.ghost{
+opacity:.4;
+}
+
+.palette{
+display:flex;
+flex-wrap:wrap;
+gap:8px;
+}
+
+.block{
+padding:6px 10px;
+border-radius:6px;
+font-family:'JetBrains Mono',monospace;
+font-weight:bold;
+cursor:grab;
+}
+
+.preview{
+display:grid;
+gap:4px;
+margin-top:10px;
+}
+
+.preview-cell{
+width:24px;
+height:24px;
+border-radius:4px;
+background:#374151;
+}
+
+button{
+padding:8px 14px;
+border-radius:8px;
+font-weight:700;
+}
+
+</style>
+
+</head>
+
+<body class="p-6">
+
+<h1 class="text-3xl font-bold text-cyan-400 mb-6">Grid Block Puzzle</h1>
+
+<div class="flex gap-10">
+
+<div>
+
+<div id="grid" class="grid"></div>
+
+<div class="mt-4 flex gap-2">
+
+<button id="circles" class="bg-cyan-400 text-black">🎲 Circles</button>
+<button id="solve" class="bg-green-500">🧠 AI Solve</button>
+<button id="clear" class="bg-red-500">Clear</button>
+
+</div>
+
+</div>
+
+<div>
+
+<h2 class="mb-3 text-lg font-bold">Blocks</h2>
+
+<div id="palette" class="palette"></div>
+
+<div class="mt-6 flex gap-2">
+
+<button id="rotate" class="bg-blue-500">Rotate</button>
+<button id="flip" class="bg-purple-500">Flip</button>
+
+</div>
+
+<div class="mt-4 text-sm opacity-80">Preview</div>
+
+<div id="preview" class="preview"></div>
+
+</div>
+
+</div>
+
+<script>
+
+const SIZE=6
+
+let grid=new Array(36).fill(null)
+
+let rotation=0
+let flipped=false
+let dragged=null
+let ghost=[]
+
+const colors={
+"1x1":"#ef4444",
+"1x2":"#06b6d4",
+"1x3":"#22d3ee",
+"1x4":"#fde047",
+"2x2":"#fb923c",
+"L":"#a78bfa",
+"T":"#34d399",
+"LongL":"#f472b6",
+"Zigzag":"#f97316"
+}
+
+const blocks={
+
+"1x1":[[[1]]],
+
+"1x2":[[[1],[1]],[[1,1]]],
+
+"1x3":[[[1],[1],[1]],[[1,1,1]]],
+
+"1x4":[[[1],[1],[1],[1]],[[1,1,1,1]]],
+
+"2x2":[[[1,1],[1,1]]],
+
+"L":[
+[[1,1],[1,0]],
+[[1,0],[1,1]],
+[[0,1],[1,1]],
+[[1,1],[0,1]]
+],
+
+"T":[
+[[1,1,1],[0,1,0]],
+[[1,0],[1,1],[1,0]],
+[[0,1,0],[1,1,1]],
+[[0,1],[1,1],[0,1]]
+],
+
+"LongL":[
+[[1,0],[1,0],[1,1]],
+[[1,1,1],[1,0,0]],
+[[1,1],[0,1],[0,1]],
+[[0,0,1],[1,1,1]]
+],
+
+"Zigzag":[
+[[1,1,0],[0,1,1]],
+[[0,1],[1,1],[1,0]]
+]
+
+}
+
+function createGrid(){
+
+const g=document.getElementById("grid")
+
+for(let i=0;i<36;i++){
+
+const cell=document.createElement("div")
+cell.className="cell"
+cell.dataset.i=i
+
+cell.addEventListener("dragover",e=>{
+
+e.preventDefault()
+showGhost(i)
+
+})
+
+cell.addEventListener("drop",e=>{
+
+clearGhost()
+
+if(!dragged)return
+
+placeBlock(dragged,i)
+
+})
+
+cell.addEventListener("dragleave",clearGhost)
+
+g.appendChild(cell)
+
+}
+
+render()
+
+}
+
+function render(){
+
+document.querySelectorAll(".cell").forEach((c,i)=>{
+
+let v=grid[i]
+
+c.classList.remove("ghost")
+
+if(v==null){
+
+c.style.background="#111827"
+c.innerText=""
+
+}
+
+else if(v=="circle"){
+
+c.style.background="#111827"
+c.innerText="●"
+
+}
+
+else{
+
+c.style.background=colors[v]
+
+}
+
+})
+
+}
+
+function getShape(type){
+
+let shape=blocks[type][rotation%blocks[type].length]
+
+if(flipped)
+shape=shape.map(r=>[...r].reverse())
+
+return shape
+
+}
+
+function showGhost(index){
+
+clearGhost()
+
+if(!dragged)return
+
+let shape=getShape(dragged)
+
+let row=Math.floor(index/SIZE)
+let col=index%SIZE
+
+for(let r=0;r<shape.length;r++)
+for(let c=0;c<shape[0].length;c++){
+
+if(!shape[r][c])continue
+
+let rr=row+r
+let cc=col+c
+
+if(rr>=SIZE||cc>=SIZE)continue
+
+let idx=rr*SIZE+cc
+
+let cell=document.querySelector(`[data-i='${idx}']`)
+
+cell.style.background=colors[dragged]
+cell.classList.add("ghost")
+
+ghost.push(cell)
+
+}
+
+}
+
+function clearGhost(){
+
+ghost.forEach(c=>{
+
+c.classList.remove("ghost")
+
+})
+
+ghost=[]
+
+render()
+
+}
+
+function canPlace(shape,row,col){
+
+for(let r=0;r<shape.length;r++)
+for(let c=0;c<shape[0].length;c++){
+
+if(!shape[r][c])continue
+
+let rr=row+r
+let cc=col+c
+
+if(rr>=SIZE||cc>=SIZE)return false
+
+let idx=rr*SIZE+cc
+
+if(grid[idx]!=null)return false
+
+}
+
+return true
+
+}
+
+function place(shape,row,col,type){
+
+for(let r=0;r<shape.length;r++)
+for(let c=0;c<shape[0].length;c++){
+
+if(shape[r][c])
+grid[(row+r)*SIZE+(col+c)]=type
+
+}
+
+}
+
+function placeBlock(type,start){
+
+let shape=getShape(type)
+
+let row=Math.floor(start/SIZE)
+let col=start%SIZE
+
+if(!canPlace(shape,row,col))return
+
+place(shape,row,col,type)
+
+render()
+
+}
+
+function buildPalette(){
+
+const p=document.getElementById("palette")
+
+Object.keys(blocks).forEach(name=>{
+
+const b=document.createElement("div")
+
+b.className="block"
+b.style.background=colors[name]
+b.innerText=name
+b.draggable=true
+
+b.addEventListener("dragstart",()=>{
+
+dragged=name
+updatePreview()
+
+})
+
+p.appendChild(b)
+
+})
+
+}
+
+function updatePreview(){
+
+const prev=document.getElementById("preview")
+
+prev.innerHTML=""
+
+if(!dragged)return
+
+let shape=getShape(dragged)
+
+prev.style.gridTemplateColumns=`repeat(${shape[0].length},24px)`
+
+for(let r=0;r<shape.length;r++)
+for(let c=0;c<shape[0].length;c++){
+
+let cell=document.createElement("div")
+
+cell.className="preview-cell"
+
+if(shape[r][c])
+cell.style.background=colors[dragged]
+
+prev.appendChild(cell)
+
+}
+
+}
+
+function solveAI(){
+
+let remaining=Object.keys(blocks)
+
+function dfs(i){
+
+if(i===remaining.length)return true
+
+let type=remaining[i]
+
+for(let shape of blocks[type]){
+
+for(let r=0;r<SIZE;r++)
+for(let c=0;c<SIZE;c++){
+
+if(canPlace(shape,r,c)){
+
+place(shape,r,c,type)
+
+if(dfs(i+1))return true
+
+for(let rr=0;rr<shape.length;rr++)
+for(let cc=0;cc<shape[0].length;cc++)
+if(shape[rr][cc])
+grid[(r+rr)*SIZE+(c+cc)]=null
+
+}
+
+}
+
+}
+
+return false
+
+}
+
+dfs(0)
+
+render()
+
+}
+
+function placeCircles(){
+
+grid=grid.map(x=>x=="circle"?null:x)
+
+let empty=[]
+
+grid.forEach((v,i)=>{if(v==null)empty.push(i)})
+
+for(let i=0;i<7;i++){
+
+let r=Math.floor(Math.random()*empty.length)
+let idx=empty.splice(r,1)[0]
+
+grid[idx]="circle"
+
+}
+
+render()
+
+}
+
+function clearGrid(){
+
+grid=new Array(36).fill(null)
+render()
+
+}
+
+document.getElementById("rotate").onclick=()=>{
+
+rotation++
+updatePreview()
+
+}
+
+document.getElementById("flip").onclick=()=>{
+
+flipped=!flipped
+updatePreview()
+
+}
+
+document.getElementById("circles").onclick=placeCircles
+document.getElementById("solve").onclick=solveAI
+document.getElementById("clear").onclick=clearGrid
+
+createGrid()
+buildPalette()
+
+</script>
+
+</body>
+</html>
